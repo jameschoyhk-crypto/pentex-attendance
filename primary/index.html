@@ -13,6 +13,10 @@
     @media(max-width:700px){.shell{padding:14px 12px 28px}.topbar{align-items:flex-start}.brand h1{font-size:18px}.user-chip{font-size:11px;padding:7px 9px}.stat{grid-column:span 6;padding:14px}.stat-value{font-size:26px}.col-8,.col-6,.col-4,.col-3{grid-column:span 12}.card{padding:15px}.attendance-head{flex-direction:column}.roster-row{grid-template-columns:1fr;gap:8px}.status-options{justify-content:flex-start}.form-grid{grid-template-columns:1fr}.form-grid .wide{grid-column:auto}.page-title{font-size:21px}.bottom-nav{justify-content:flex-start}.nav-inner{justify-content:flex-start}.nav-tab{flex:0 0 auto;min-width:65px}.toolbar{align-items:stretch}.toolbar .field,.toolbar .field.date-field{flex:1 1 100%}}
     @media(min-width:701px){body{padding-bottom:30px}.bottom-nav{position:static;border:0;background:transparent;padding:4px 0 20px}.nav-inner{background:#fff;border:1px solid var(--line);border-radius:12px;padding:5px;box-shadow:var(--shadow)}.nav-tab{flex-direction:row;justify-content:center;font-size:13px;padding:10px}.nav-tab .nav-symbol{font-size:15px}}
     [hidden]{display:none!important}
+    .attendance-grade-field{margin:14px 0 0}
+    .attendance-grade-label{font-size:13px;font-weight:650;color:#334155}
+    .attendance-grade-options{margin-top:4px}
+    .attendance-grade-help{font-size:12px;color:#64748b;margin-top:3px}
 
 /* Group and course class scope: touch-friendly independent selections. */
 .class-scope-group{display:grid;grid-template-columns:repeat(auto-fit,minmax(90px,1fr));gap:8px}
@@ -94,7 +98,7 @@
   const $ = (s,root=document)=>root.querySelector(s);
   const main=$('#main'), alertBox=$('#alert'), loadingBox=$('#loading'), loadingText=$('#loadingText'), nav=$('#bottomNav'), navInner=$('#navInner'), modalRoot=$('#modalRoot'), signinPanel=$('#signinPanel'), signinError=$('#signinError'), userChip=$('#userChip'), resetButton=$('#resetButton');
   let idToken=null;
-  const state={app:null,authorized:false,role:'',email:'',page:'',date:'',courseId:'',roster:null,marks:{},preview:null,rosterBusy:false,busy:false,rosterRequest:0,previewRequest:0,entity:null,editingKey:null,enrollmentCourseId:'',enrollmentSelected:new Set(),enrollmentAssignments:{},enrollmentRefreshRequired:false,studentSearch:'',studentAttendanceStudentId:'',studentAttendanceFrom:'',studentAttendanceTo:'',studentAttendanceRows:null,studentAttendanceLoading:false,studentAttendanceError:'',studentAttendanceRequest:0};
+  const state={app:null,authorized:false,role:'',email:'',page:'',date:'',courseId:'',attendanceGrades:null,roster:null,marks:{},preview:null,rosterBusy:false,busy:false,rosterRequest:0,previewRequest:0,entity:null,editingKey:null,enrollmentCourseId:'',enrollmentSelected:new Set(),enrollmentAssignments:{},enrollmentRefreshRequired:false,studentSearch:'',studentAttendanceStudentId:'',studentAttendanceFrom:'',studentAttendanceTo:'',studentAttendanceRows:null,studentAttendanceLoading:false,studentAttendanceError:'',studentAttendanceRequest:0};
   const ENTITIES=['students','teachers','classes','groups','courses','enrollments'];
   const ENTITY_LABEL={students:'學生',teachers:'教師權限',classes:'班別',groups:'組別',courses:'課程',enrollments:'報讀'};
   const ENTITY_CONFIG={
@@ -139,25 +143,115 @@
   function empty(text){return html('div',{class:'empty'},text)}
   function button(text,cls,fn){const b=html('button',{type:'button',class:cls},text);b.addEventListener('click',fn);return b}
   function courseOptions(){return recordsFor('courses').map(r=>({id:String(valueFor(r,FIELD_ALIASES.courseId)||''),name:String(valueFor(r,FIELD_ALIASES.courseName)||valueFor(r,FIELD_ALIASES.courseId)||'')})).filter(x=>x.id)}
-  function renderAttendance(){main.replaceChildren();makePageTitle('點名','選擇日期及課程後載入名單。點名須先預覽，再明確確認儲存。');const chooser=card();const head=html('div',{class:'attendance-head'});const label=html('div');label.appendChild(html('div',{class:'attendance-course'},selectedCourseName()||'請選擇課程'));appendText(label,'div','所選日期及課程會一併用於載入和提交','muted small');head.appendChild(label);head.appendChild(html('div',{class:'date-highlight'},dateDisplay(state.date)||'選擇日期'));chooser.appendChild(head);const divider=html('div',{class:'divider'});chooser.appendChild(divider);const toolbar=html('div',{class:'toolbar'});const dateField=field('日期','date',{value:state.date||hkToday(),id:'attendanceDate'});dateField.classList.add('date-field');const courseWrap=html('div',{class:'field'});courseWrap.appendChild(html('label',{for:'courseSelect'},'課程'));const select=html('select',{id:'courseSelect','aria-label':'課程'});select.appendChild(html('option',{value:''},'選擇課程'));courseOptions().forEach(o=>{const opt=html('option',{value:o.id},o.name);select.appendChild(opt)});select.value=state.courseId||'';courseWrap.appendChild(select);toolbar.append(dateField,courseWrap);const loadBtn=button('載入名單','btn btn-primary',loadRoster);toolbar.appendChild(loadBtn);chooser.appendChild(toolbar);dateField.querySelector('input').addEventListener('change',e=>{if(state.date!==e.target.value){state.date=e.target.value;invalidateAttendance();renderAttendance()}});select.addEventListener('change',e=>{if(state.courseId!==e.target.value){state.courseId=e.target.value;invalidateAttendance();renderAttendance()}});main.appendChild(chooser);
-    const section=card('點名名單');appendText(section,'p','請為每位學生選擇出席、缺席、遲到或請假；保留「未標記」的學生會從提交中排除。','muted small');main.appendChild(section);
-    if(!state.courseId){section.appendChild(empty('請先選擇課程。'));return}if(!state.date){section.appendChild(empty('請先選擇日期。'));return}if(state.rosterBusy){section.appendChild(empty('正在載入點名名單…'));return}if(!state.roster){section.appendChild(empty('按「載入名單」取得該日期及課程的學生名單。'));return}
-    const students=Array.isArray(state.roster.students)?state.roster.students:[];if(!students.length){section.appendChild(empty('此日期及課程沒有可點名的學生。'));return}const meta=html('div',{class:'attendance-head'});meta.appendChild(html('div',{class:'muted small'},String(state.roster.course_name||selectedCourseName())+' · '+dateDisplay(state.roster.date||state.date)));meta.appendChild(html('span',{class:'badge blue'},students.length+' 位學生'));section.appendChild(meta);const strip=html('div',{class:'summary-strip'});['出席','缺席','遲到','請假','未標記'].forEach(s=>{const el=html('div',{class:'summary-item'});el.append(document.createTextNode(s),html('strong',{},String(countStatus(s))));strip.appendChild(el)});section.appendChild(strip);
-    const list=html('div',{class:'table-wrap'});students.forEach(st=>{const row=html('div',{class:'roster-row'});const name=html('div');appendText(name,'div',st.student_name||st.student_id||'（未提供姓名）','student-name');appendText(name,'div',[st.class_name,st.group_name].filter(Boolean).join(' · ')||'','student-meta');if(st.saved)appendText(name,'span','已存記錄','saved-tag');const id=html('div',{class:'muted small'},String(st.student_id||''));const options=html('div',{class:'status-options','role':'group','aria-label':(st.student_name||st.student_id||'學生')+'出席狀態'});STATUS.forEach(s=>{const b=button(s,'status-btn'+(s==='未標記'?' blank':'')+((state.marks[String(st.student_id)]||'未標記')===s?' selected':''),()=>setMark(String(st.student_id),s));b.setAttribute('aria-pressed',(state.marks[String(st.student_id)]||'未標記')===s?'true':'false');options.appendChild(b)});row.append(name,id,options);list.appendChild(row)});section.appendChild(list);
-    const footer=html('div',{class:'actions',style:'margin-top:15px'});footer.appendChild(button('預覽提交','btn btn-secondary',previewAttendance));footer.appendChild(button('清除本次未儲存標記','btn btn-secondary',clearMarks));section.appendChild(footer);if(state.preview)renderPreview(section);
+  function renderAttendance(){
+    main.replaceChildren();
+    makePageTitle('點名','選擇日期及課程後載入名單；可再按年級多選篩選。點名須先預覽，再明確確認儲存。');
+    const chooser=card();
+    const head=html('div',{class:'attendance-head'});
+    const label=html('div');
+    label.appendChild(html('div',{class:'attendance-course'},selectedCourseName()||'請選擇課程'));
+    appendText(label,'div','所選日期、課程及年級會用於點名和提交','muted small');
+    head.appendChild(label);
+    head.appendChild(html('div',{class:'date-highlight'},dateDisplay(state.date)||'選擇日期'));
+    chooser.appendChild(head);
+    chooser.appendChild(html('div',{class:'divider'}));
+    const toolbar=html('div',{class:'toolbar'});
+    const dateField=field('日期','date',{value:state.date||hkToday(),id:'attendanceDate'});
+    dateField.classList.add('date-field');
+    const courseWrap=html('div',{class:'field'});
+    courseWrap.appendChild(html('label',{for:'courseSelect'},'課程'));
+    const select=html('select',{id:'courseSelect','aria-label':'課程'});
+    select.appendChild(html('option',{value:''},'選擇課程'));
+    courseOptions().forEach(o=>select.appendChild(html('option',{value:o.id},o.name)));
+    select.value=state.courseId||'';
+    courseWrap.appendChild(select);
+    toolbar.append(dateField,courseWrap,button('載入名單','btn btn-primary',loadRoster));
+    chooser.appendChild(toolbar);
+    renderAttendanceGradeFilter(chooser);
+    dateField.querySelector('input').addEventListener('change',e=>{if(state.date!==e.target.value){state.date=e.target.value;invalidateAttendance();renderAttendance()}});
+    select.addEventListener('change',e=>{if(state.courseId!==e.target.value){state.courseId=e.target.value;invalidateAttendance();renderAttendance()}});
+    main.appendChild(chooser);
+
+    const section=card('點名名單');
+    appendText(section,'p','請為每位學生選擇出席、缺席、遲到或請假；保留「未標記」的學生會從提交中排除。','muted small');
+    main.appendChild(section);
+    if(!state.courseId){section.appendChild(empty('請先選擇課程。'));return}
+    if(!state.date){section.appendChild(empty('請先選擇日期。'));return}
+    if(state.rosterBusy){section.appendChild(empty('正在載入點名名單…'));return}
+    if(!state.roster){section.appendChild(empty('按「載入名單」取得該日期及課程的學生名單。'));return}
+    const allStudents=Array.isArray(state.roster.students)?state.roster.students:[];
+    const students=attendanceRosterStudents();
+    if(!students.length){
+      const message=state.attendanceGrades===null?'此日期及課程沒有可點名的學生。':state.attendanceGrades.length?'所選年級在此課程沒有可點名的學生。':'請至少選取一個年級。';
+      section.appendChild(empty(message));
+      return;
+    }
+    const meta=html('div',{class:'attendance-head'});
+    meta.appendChild(html('div',{class:'muted small'},String(state.roster.course_name||selectedCourseName())+' · '+dateDisplay(state.roster.date||state.date)+' · '+attendanceScopeLabel()));
+    meta.appendChild(html('span',{class:'badge blue'},students.length===allStudents.length?students.length+' 位學生':students.length+' / '+allStudents.length+' 位學生'));
+    section.appendChild(meta);
+    const strip=html('div',{class:'summary-strip'});
+    ['出席','缺席','遲到','請假','未標記'].forEach(s=>{const el=html('div',{class:'summary-item'});el.append(document.createTextNode(s),html('strong',{},String(countStatus(s))));strip.appendChild(el)});
+    section.appendChild(strip);
+    const list=html('div',{class:'table-wrap'});
+    students.forEach(st=>{
+      const row=html('div',{class:'roster-row'}),name=html('div');
+      appendText(name,'div',st.student_name||st.student_id||'（未提供姓名）','student-name');
+      appendText(name,'div',[st.class_name||attendanceGradeValue(st),st.group_name].filter(Boolean).join(' · ')||'','student-meta');
+      if(st.saved)appendText(name,'span','已存記錄','saved-tag');
+      const id=html('div',{class:'muted small'},String(st.student_id||''));
+      const options=html('div',{class:'status-options','role':'group','aria-label':(st.student_name||st.student_id||'學生')+'出席狀態'});
+      STATUS.forEach(s=>{const marked=(state.marks[String(st.student_id)]||'未標記')===s,b=button(s,'status-btn'+(s==='未標記'?' blank':'')+(marked?' selected':''),()=>setMark(String(st.student_id),s));b.setAttribute('aria-pressed',marked?'true':'false');options.appendChild(b)});
+      row.append(name,id,options);
+      list.appendChild(row);
+    });
+    section.appendChild(list);
+    const footer=html('div',{class:'actions',style:'margin-top:15px'});
+    footer.appendChild(button('預覽提交','btn btn-secondary',previewAttendance));
+    footer.appendChild(button('清除本次未儲存標記','btn btn-secondary',clearMarks));
+    section.appendChild(footer);
+    if(state.preview)renderPreview(section);
   }
   function field(labelText,type,attrs={}){const wrap=html('div',{class:'field'}),id=attrs.id||'field_'+Math.random().toString(36).slice(2),input=html('input',Object.assign({type,id},attrs));wrap.appendChild(html('label',{for:id},labelText));wrap.appendChild(input);return wrap}
   function selectedCourseName(){const o=courseOptions().find(x=>x.id===state.courseId);return o?o.name:''}
+  const ATTENDANCE_GRADE_ALIASES=['年級','年級名稱','級別','grade','Grade','student_grade','studentGrade','class_name','className','班別','班級','班別名稱'];
+  function attendanceGradeValue(student){for(const key of ATTENDANCE_GRADE_ALIASES){const value=student&&student[key];if(value!=null&&String(value).trim())return String(value).trim()}return ''}
+  function attendanceGradeOptions(){
+    const values=new Set(),add=value=>{const v=String(value==null?'':value).trim();if(v)values.add(v)};
+    recordsFor('classes').filter(r=>enabledRecord('classes',r)).forEach(r=>add(valueFor(r,FIELD_ALIASES.className)));
+    recordsFor('students').filter(r=>enabledRecord('students',r)).forEach(r=>add(attendanceGradeValue(r)));
+    if(state.roster&&Array.isArray(state.roster.students))state.roster.students.forEach(r=>add(attendanceGradeValue(r)));
+    return Array.from(values).sort((a,b)=>a.localeCompare(b,'zh-HK',{numeric:true,sensitivity:'base'}));
+  }
+  function attendanceRosterStudents(){const students=state.roster&&Array.isArray(state.roster.students)?state.roster.students:[];if(state.attendanceGrades===null)return students;const selected=new Set(state.attendanceGrades);return students.filter(s=>selected.has(attendanceGradeValue(s)))}
+  function attendanceScopeLabel(){return state.attendanceGrades===null?'全部年級':state.attendanceGrades.length?state.attendanceGrades.join('、'):'未選取年級'}
+  function setAttendanceGrades(grades){state.attendanceGrades=grades===null?null:grades.slice();state.previewRequest++;state.preview=null;setLoading(false);renderAttendance()}
+  function renderAttendanceGradeFilter(chooser){
+    if(!state.courseId)return;
+    const wrap=html('div',{class:'field attendance-grade-field'});
+    wrap.appendChild(html('div',{id:'attendanceGradeLabel',class:'attendance-grade-label'},'年級（可多選，預設全部）'));
+    const options=attendanceGradeOptions();
+    if(!options.length){wrap.appendChild(html('div',{class:'attendance-grade-help'},'目前沒有可選年級資料；載入名單後會依學生記錄顯示可篩選項目。'));chooser.appendChild(wrap);return}
+    const controls=html('div',{class:'actions'});
+    controls.appendChild(button('全選','btn btn-secondary btn-small',()=>setAttendanceGrades(null)));
+    controls.appendChild(button('清除選取','btn btn-secondary btn-small',()=>setAttendanceGrades([])));
+    wrap.appendChild(controls);
+    const group=html('div',{class:'class-scope-group attendance-grade-options',role:'group','aria-labelledby':'attendanceGradeLabel'});
+    options.forEach(value=>{const choice=html('label',{class:'class-scope-choice'}),checkbox=html('input',{type:'checkbox',value});checkbox.checked=state.attendanceGrades===null||state.attendanceGrades.includes(value);choice.append(checkbox,document.createTextNode(value));group.appendChild(choice);checkbox.addEventListener('change',()=>{const selected=Array.from(group.querySelectorAll('input[type="checkbox"]:checked')).map(input=>input.value);setAttendanceGrades(selected.length===options.length?null:selected)})});
+    wrap.appendChild(group);
+    wrap.appendChild(html('div',{class:'attendance-grade-help'},'只顯示所選年級的學生；只有已標記學生會提交。'));
+    chooser.appendChild(wrap);
+  }
   function invalidateAttendance(){state.rosterRequest++;state.previewRequest++;state.rosterBusy=false;state.roster=null;state.marks={};state.preview=null;setLoading(false)}
-  function countStatus(status){return state.roster&&Array.isArray(state.roster.students)?state.roster.students.filter(s=>(state.marks[String(s.student_id)]||'未標記')===status).length:0}
+  function countStatus(status){return attendanceRosterStudents().filter(s=>(state.marks[String(s.student_id)]||'未標記')===status).length}
   function setMark(id,status){if(state.busy)return;state.marks[id]=status;state.previewRequest++;state.preview=null;setLoading(false);renderAttendance()}
   function clearMarks(){if(state.busy)return;state.marks={};state.previewRequest++;state.preview=null;setLoading(false);renderAttendance()}
   async function loadRoster(){if(state.busy)return;clearError();if(!state.date||!state.courseId){showError('請先選擇日期及課程。');return}const date=state.date,courseId=state.courseId,request=++state.rosterRequest;state.rosterBusy=true;state.preview=null;state.previewRequest++;renderAttendance();setLoading(true,'正在載入點名名單…');try{const result=await rpc('getRoster',date,courseId);if(!result||!Array.isArray(result.students))throw new Error('伺服器回傳的點名名單格式無效，未能顯示名單。');if(request!==state.rosterRequest||date!==state.date||courseId!==state.courseId||state.page!=='attendance')return;state.roster=result;state.marks={};result.students.forEach(s=>{const status=STATUS.includes(s.status)?s.status:'未標記';if(s.student_id!=null)state.marks[String(s.student_id)]=status})}catch(e){if(request!==state.rosterRequest||date!==state.date||courseId!==state.courseId||state.page!=='attendance')return;showError('載入點名名單失敗：'+errorMessage(e))}finally{if(request===state.rosterRequest){state.rosterBusy=false;setLoading(false);if(state.page==='attendance')renderAttendance()}}}
-  function currentMarks(){if(!state.roster)return [];return state.roster.students.map(s=>({student_id:String(s.student_id),status:state.marks[String(s.student_id)]||'未標記'})).filter(m=>STATUS.slice(1).includes(m.status))}
+  function currentMarks(){return attendanceRosterStudents().map(s=>({student_id:String(s.student_id),status:state.marks[String(s.student_id)]||'未標記'})).filter(m=>STATUS.slice(1).includes(m.status))}
   function statusCounts(marks){const out={出席:0,缺席:0,遲到:0,請假:0};marks.forEach(m=>out[m.status]=(out[m.status]||0)+1);return out}
   async function previewAttendance(){if(state.busy)return;clearError();if(!state.roster){showError('請先載入名單。');return}const date=state.date,courseId=state.courseId,roster=state.roster,marks=currentMarks(),snapshot=JSON.stringify(marks),request=++state.previewRequest;if(!marks.length){showError('沒有已標記的學生可提交。未標記學生不會建立出席記錄。');return}state.preview=null;setLoading(true,'正在預覽提交…');try{const result=await rpc('submitAttendance',date,courseId,marks,false);if(!result||result.ok!==true||result.commit!==false||!result.counts)throw new Error('伺服器未確認預覽結果，請稍後重試。');if(request!==state.previewRequest||date!==state.date||courseId!==state.courseId||roster!==state.roster||snapshot!==JSON.stringify(currentMarks())||state.page!=='attendance')return;state.preview={result,marks:marks.map(m=>({...m})),date,courseId};renderAttendance()}catch(e){if(request!==state.previewRequest||date!==state.date||courseId!==state.courseId||roster!==state.roster)return;state.preview=null;renderAttendance();showError('預覽失敗：'+errorMessage(e))}finally{if(request===state.previewRequest)setLoading(false)}}
-  function renderPreview(section){const p=state.preview;if(!p)return;const box=html('div',{class:'preview-box'});box.appendChild(html('strong',{},'提交預覽'));const counts=p.result.counts;const txt=`${selectedCourseName()} · ${dateDisplay(state.date)}：新增 ${Number(counts.append)||0}、更新 ${Number(counts.update)||0}、不變 ${Number(counts.unchanged)||0}。只提交 ${p.marks.length} 位已標記學生。`;appendText(box,'div',txt,'small');const actions=html('div',{class:'actions',style:'margin-top:10px'});actions.appendChild(button('確認並儲存','btn btn-primary',commitAttendance));actions.appendChild(button('取消預覽','btn btn-secondary',()=>{state.preview=null;renderAttendance()}));box.appendChild(actions);section.appendChild(box)}
-  async function commitAttendance(){if(state.busy)return;clearError();const p=state.preview;if(!p||p.date!==state.date||p.courseId!==state.courseId||JSON.stringify(p.marks)!==JSON.stringify(currentMarks())){state.preview=null;renderAttendance();showError('預覽已過期，請重新預覽後再儲存。');return}const date=p.date,courseId=p.courseId,marks=p.marks.map(m=>({...m})),courseName=selectedCourseName(),c=p.result.counts;const summary=`確認儲存「${courseName}」${dateDisplay(date)}的出席記錄？\n新增 ${Number(c.append)||0} 筆、更新 ${Number(c.update)||0} 筆、不變 ${Number(c.unchanged)||0} 筆；提交 ${marks.length} 位已標記學生。未標記學生不會提交。`;if(!window.confirm(summary))return;setBusy(true);setLoading(true,'正在儲存並核對記錄…');let writeVerified=false,refreshError='';let result;try{result=await rpc('submitAttendance',date,courseId,marks,true);if(!result||result.ok!==true||result.commit!==true||result.verified_readback!==true)throw new Error('伺服器未確認寫入及讀回核對；請檢查後再操作，未顯示成功。');writeVerified=true;state.preview=null;try{const refreshed=await rpc('getRoster',date,courseId);if(!refreshed||!Array.isArray(refreshed.students))throw new Error('伺服器回傳的名單格式無效。');if(state.date===date&&state.courseId===courseId){state.roster=refreshed;state.marks={};refreshed.students.forEach(s=>{const status=STATUS.includes(s.status)?s.status:'未標記';if(s.student_id!=null)state.marks[String(s.student_id)]=status})}}catch(e){refreshError=errorMessage(e)}}catch(e){showError('儲存或讀回核對失敗：'+errorMessage(e))}finally{setBusy(false);setLoading(false);if(state.page==='attendance')renderAttendance()}if(writeVerified){const done=html('div',{class:'notice'});done.appendChild(html('strong',{},'記錄已儲存並完成讀回核對'));done.appendChild(document.createTextNode(`「${courseName}」${dateDisplay(date)}：新增 ${Number(result.counts&&result.counts.append)||0}、更新 ${Number(result.counts&&result.counts.update)||0}、不變 ${Number(result.counts&&result.counts.unchanged)||0}。`));main.prepend(done);if(refreshError)showError('寫入及讀回核對已確認，但名單重新整理失敗：'+refreshError)}}
+  function renderPreview(section){const p=state.preview;if(!p)return;const box=html('div',{class:'preview-box'});box.appendChild(html('strong',{},'提交預覽'));const counts=p.result.counts;const txt=`${selectedCourseName()} · ${dateDisplay(state.date)} · ${attendanceScopeLabel()}：新增 ${Number(counts.append)||0}、更新 ${Number(counts.update)||0}、不變 ${Number(counts.unchanged)||0}。只提交 ${p.marks.length} 位已標記學生。`;appendText(box,'div',txt,'small');const actions=html('div',{class:'actions',style:'margin-top:10px'});actions.appendChild(button('確認並儲存','btn btn-primary',commitAttendance));actions.appendChild(button('取消預覽','btn btn-secondary',()=>{state.preview=null;renderAttendance()}));box.appendChild(actions);section.appendChild(box)}
+  async function commitAttendance(){if(state.busy)return;clearError();const p=state.preview;if(!p||p.date!==state.date||p.courseId!==state.courseId||JSON.stringify(p.marks)!==JSON.stringify(currentMarks())){state.preview=null;renderAttendance();showError('預覽已過期，請重新預覽後再儲存。');return}const date=p.date,courseId=p.courseId,marks=p.marks.map(m=>({...m})),courseName=selectedCourseName(),c=p.result.counts;const summary=`確認儲存「${courseName}」${dateDisplay(date)}（${attendanceScopeLabel()}）的出席記錄？\n新增 ${Number(c.append)||0} 筆、更新 ${Number(c.update)||0} 筆、不變 ${Number(c.unchanged)||0} 筆；提交 ${marks.length} 位已標記學生。未標記學生不會提交。`;if(!window.confirm(summary))return;setBusy(true);setLoading(true,'正在儲存並核對記錄…');let writeVerified=false,refreshError='';let result;try{result=await rpc('submitAttendance',date,courseId,marks,true);if(!result||result.ok!==true||result.commit!==true||result.verified_readback!==true)throw new Error('伺服器未確認寫入及讀回核對；請檢查後再操作，未顯示成功。');writeVerified=true;state.preview=null;try{const refreshed=await rpc('getRoster',date,courseId);if(!refreshed||!Array.isArray(refreshed.students))throw new Error('伺服器回傳的名單格式無效。');if(state.date===date&&state.courseId===courseId){state.roster=refreshed;state.marks={};refreshed.students.forEach(s=>{const status=STATUS.includes(s.status)?s.status:'未標記';if(s.student_id!=null)state.marks[String(s.student_id)]=status})}}catch(e){refreshError=errorMessage(e)}}catch(e){showError('儲存或讀回核對失敗：'+errorMessage(e))}finally{setBusy(false);setLoading(false);if(state.page==='attendance')renderAttendance()}if(writeVerified){const done=html('div',{class:'notice'});done.appendChild(html('strong',{},'記錄已儲存並完成讀回核對'));done.appendChild(document.createTextNode(`「${courseName}」${dateDisplay(date)}：新增 ${Number(result.counts&&result.counts.append)||0}、更新 ${Number(result.counts&&result.counts.update)||0}、不變 ${Number(result.counts&&result.counts.unchanged)||0}。`));main.prepend(done);if(refreshError)showError('寫入及讀回核對已確認，但名單重新整理失敗：'+refreshError)}}
   function fieldKind(entity,header){const h=String(header).toLowerCase();if(entity==='courses'&&header==='課程種類')return 'select-course-type';if((entity==='groups'||entity==='courses')&&header==='負責班別')return 'multi-class';if(entity==='groups'&&['學生ID清單','學生ID列表','學生名單','student_ids','studentIds'].includes(header))return 'multi-student';if(isKeyField(entity,header)&&entity!=='teachers')return 'text';if(/gmail|email|電郵|電郵地址|教師gmail/.test(h))return 'email';if(/日期|date/.test(h))return 'date';if(/備註|地址|說明|描述|remarks|notes/.test(h))return 'textarea';if(/啟用|狀態|報讀狀態|active|enabled/.test(h))return 'select-status';if(/學生id|student_id|studentid/.test(h))return entity==='enrollments'?'ref-student':'text';if(/課程id|course_id|courseid/.test(h))return entity==='enrollments'?'ref-course':'text';if(/組別id|group_id|groupid/.test(h))return 'ref-group';if(/班別|班級|class_name/.test(h))return 'ref-class';return 'text'}
   function referenceOptions(type){if(type==='ref-student')return recordsFor('students').map(r=>({value:String(valueFor(r,FIELD_ALIASES.studentId)||''),label:displayRecordLabel('students',r)})).filter(x=>x.value);if(type==='ref-course')return recordsFor('courses').map(r=>({value:String(valueFor(r,FIELD_ALIASES.courseId)||''),label:displayRecordLabel('courses',r)})).filter(x=>x.value);if(type==='ref-group')return recordsFor('groups').map(r=>({value:String(valueFor(r,FIELD_ALIASES.groupId)||''),label:displayRecordLabel('groups',r)})).filter(x=>x.value);if(type==='ref-class')return recordsFor('classes').map(r=>{const h=keyHeader('classes');const v=String(r[h]||'');return{value:v,label:v}}).filter(x=>x.value);return []}
   function isKeyField(entity,h){if(entity==='enrollments')return false;return String(h)===String(keyHeader(entity))}
@@ -209,7 +303,7 @@
   function whenGisReady(callback){const gate=window.__attendanceGisGate;if(gate.ready){callback(true);return}if(gate.failed){callback(false);return}gate.callbacks.push(callback)}
   function receiveCredential(response){if(state.busy)return;const credential=response&&response.credential;if(typeof credential!=='string'||!credential){showSigninError();return}idToken=credential;signinError.hidden=true;signinPanel.hidden=true;main.hidden=false;$('#topNotice').hidden=false;resetButton.hidden=false;boot()}
   function renderGoogleButton(ready){if(!ready||!window.google||!google.accounts||!google.accounts.id){showSigninError();return}try{google.accounts.id.initialize({client_id:'682567272090-6fof89a84n1lunqavo2hiks0ujg4l1d3.apps.googleusercontent.com',callback:receiveCredential,auto_select:false});google.accounts.id.renderButton($('#gisButton'),{type:'standard',theme:'outline',size:'large',text:'signin_with',shape:'rectangular',locale:'zh-TW',width:300})}catch(e){showSigninError()}}
-  function resetSession(){if(state.busy)return;idToken=null;try{if(window.google&&google.accounts&&google.accounts.id)google.accounts.id.disableAutoSelect()}catch(e){}state.app=null;state.authorized=false;state.role='';state.email='';state.page='';state.date='';state.courseId='';state.roster=null;state.marks={};state.preview=null;state.rosterBusy=false;state.rosterRequest++;state.previewRequest++;state.entity=null;state.editingKey=null;state.enrollmentCourseId='';state.enrollmentSelected=new Set();state.enrollmentAssignments={};state.enrollmentRefreshRequired=false;state.studentSearch='';state.studentAttendanceStudentId='';state.studentAttendanceFrom='';state.studentAttendanceTo='';state.studentAttendanceRows=null;state.studentAttendanceLoading=false;state.studentAttendanceError='';state.studentAttendanceRequest++;modalRoot.replaceChildren();main.replaceChildren();main.hidden=true;nav.classList.add('hidden');navInner.replaceChildren();userChip.textContent='';userChip.hidden=true;resetButton.hidden=true;$('#topNotice').hidden=true;alertBox.textContent='';alertBox.hidden=true;setLoading(false);signinError.hidden=true;signinPanel.hidden=false}
+  function resetSession(){if(state.busy)return;idToken=null;try{if(window.google&&google.accounts&&google.accounts.id)google.accounts.id.disableAutoSelect()}catch(e){}state.app=null;state.authorized=false;state.role='';state.email='';state.page='';state.date='';state.courseId='';state.attendanceGrades=null;state.roster=null;state.marks={};state.preview=null;state.rosterBusy=false;state.rosterRequest++;state.previewRequest++;state.entity=null;state.editingKey=null;state.enrollmentCourseId='';state.enrollmentSelected=new Set();state.enrollmentAssignments={};state.enrollmentRefreshRequired=false;state.studentSearch='';state.studentAttendanceStudentId='';state.studentAttendanceFrom='';state.studentAttendanceTo='';state.studentAttendanceRows=null;state.studentAttendanceLoading=false;state.studentAttendanceError='';state.studentAttendanceRequest++;modalRoot.replaceChildren();main.replaceChildren();main.hidden=true;nav.classList.add('hidden');navInner.replaceChildren();userChip.textContent='';userChip.hidden=true;resetButton.hidden=true;$('#topNotice').hidden=true;alertBox.textContent='';alertBox.hidden=true;setLoading(false);signinError.hidden=true;signinPanel.hidden=false}
   resetButton.addEventListener('click',resetSession);
   async function boot(){if(!idToken)return;state.date=hkToday();setBusy(true);setLoading(true,'正在驗證帳戶並載入資料…');try{const result=await rpc('getAppData');if(!result||!result.email||!String(result.email).trim()||!['admin','tutor'].includes(result.role)||!result.schemas||!result.data)throw new Error('帳戶資訊或存取權限未能確認。');for(const entity of ENTITIES){if(!Array.isArray(result.data[entity]))throw new Error('伺服器未提供完整資料：'+ENTITY_LABEL[entity]);if(!result.schemas[entity])throw new Error('伺服器未提供資料欄位結構：'+ENTITY_LABEL[entity])}state.app=result;state.email=String(result.email).trim();state.role=result.role;state.authorized=true;userChip.textContent=state.email+' · '+(state.role==='admin'?'管理員':'教師');userChip.hidden=false;state.page='overview';navRender();renderPage()}catch(e){failClosed()}finally{setLoading(false);setBusy(false)}}
   whenGisReady(renderGoogleButton);
